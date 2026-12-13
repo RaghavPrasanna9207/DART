@@ -4,8 +4,26 @@ version = "0.1.0"
 description = "Digital Twin Medicine — RL Agent for Personalized Treatment (OpenEnv-style)"
 readme = "README.md"
 requires-python = ">=3.10"
-license = { text = "MIT" }
+license = "MIT"
+license-files = ["LICENSE"]
 dependencies = []
+
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = [
+    "agents",
+    "dtm_openenv",
+    "dtm_openenv.server",
+    "env",
+    "evaluation",
+    "reward",
+    "tools",
+    "training",
+]
+py-modules = ["council", "self_improvement"]
 
 [tool.ruff]
 line-length = 100

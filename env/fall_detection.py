@@ -3,7 +3,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional
 
-from tools.biomarker_tracker import track_biomarkers
 from tools.resistance_detector import detect_resistance, suggest_alternatives
 from tools.risk_predictor import predict_risk
 
