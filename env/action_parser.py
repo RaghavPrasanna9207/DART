@@ -57,8 +57,9 @@ def _heuristic_action_from_text(text: str) -> Optional[Dict[str, Any]]:
     if not s:
         return None
 
-    # Action type intent.
-    a_type = "noop"
+    # Action type intent. None means "no intent word found", which is distinct from
+    # an explicit noop: text we cannot read at all is a parse failure, not a held regimen.
+    a_type: Optional[str] = None
     if "dose" in s and ("adjust" in s or "increase" in s or "decrease" in s):
         a_type = "dose_adjust"
     elif "switch" in s:
@@ -69,17 +70,24 @@ def _heuristic_action_from_text(text: str) -> Optional[Dict[str, Any]]:
         a_type = "add"
     elif "start" in s or "begin" in s or "initiate" in s:
         a_type = "start"
+    elif "noop" in s or "hold" in s or "monitor" in s or "no change" in s:
+        a_type = "noop"
 
-    drugs = [d for d in ALLOWED_DRUGS if d != "none" and d in s]
-    out: Dict[str, Any] = {"type": a_type}
+    # Order by first mention in the text: ALLOWED_DRUGS is a set, so iterating it
+    # would make "switch from A to B" vs "switch from B to A" depend on PYTHONHASHSEED.
+    drugs = sorted((d for d in ALLOWED_DRUGS if d != "none" and d in s), key=s.index)
+    if a_type is None and not drugs:
+        # Neither an intent word nor a drug name: nothing to recover.
+        return None
+    out: Dict[str, Any] = {"type": a_type or "noop"}
 
     if a_type == "switch" and len(drugs) >= 2:
         out["from_drug"] = drugs[0]
         out["to_drug"] = drugs[1]
     elif a_type in {"start", "add", "stop", "dose_adjust"} and drugs:
         out["drug"] = drugs[0]
-    elif a_type == "noop" and drugs:
-        # If model mentions a drug without schema, prefer "start drug".
+    elif a_type is None and drugs:
+        # A drug named with no intent word: prefer "start drug".
         out["type"] = "start"
         out["drug"] = drugs[0]
 

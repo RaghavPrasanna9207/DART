@@ -11,9 +11,11 @@ from reward.rubric import RewardRubric
 
 
 def _action_signature(a: Dict[str, Any]) -> str:
+    # Every drug field matters: `switch` carries from_drug/to_drug and no `drug`, so
+    # keying on `drug` alone made all switches look like one repeated action.
     t = str(a.get("type", "noop"))
-    d = str(a.get("drug", "none"))
-    return f"{t}|{d}"
+    drugs = "|".join(str(a.get(k, "none")) for k in ("drug", "from_drug", "to_drug"))
+    return f"{t}|{drugs}|{a.get('dose', 'na')}"
 
 
 class DigitalTwinDiabetesEnv(gym.Env):
@@ -28,6 +30,9 @@ class DigitalTwinDiabetesEnv(gym.Env):
         super().__init__()
         self.max_steps = int(max_steps)
         self._seed = seed
+        # Episode seeds are drawn from this stream, so unseeded reset() advances to a
+        # new patient while reset(seed=N) restarts the stream and repeats exactly.
+        self.np_random = gym.utils.seeding.np_random(seed)[0]
         self.twin = PatientTwin(seed=seed)
         self.rewarder = RewardRubric()
         self._trajectory: list[Dict[str, Any]] = []
@@ -40,13 +45,14 @@ class DigitalTwinDiabetesEnv(gym.Env):
         self._prev_dg: float = 0.0
         self._hyper_cumulative: float = 0.0
         self._intervention_count: int = 0
+        self._terminal_paid: bool = False
 
         # Spaces are kept permissive: actual agent interface uses JSON dict actions.
         self.observation_space = gym.spaces.Dict(
             {
                 "week": gym.spaces.Box(low=0, high=self.max_steps, shape=(), dtype=int),
                 "hba1c": gym.spaces.Box(low=3.0, high=15.0, shape=(), dtype=float),
-                "fasting_glucose": gym.spaces.Box(low=50.0, high=450.0, shape=(), dtype=float),
+                "fasting_glucose": gym.spaces.Box(low=40.0, high=450.0, shape=(), dtype=float),
                 "bmi": gym.spaces.Box(low=14.0, high=60.0, shape=(), dtype=float),
                 "systolic_bp": gym.spaces.Box(low=70.0, high=240.0, shape=(), dtype=float),
                 "egfr": gym.spaces.Box(low=5.0, high=160.0, shape=(), dtype=float),
@@ -58,18 +64,20 @@ class DigitalTwinDiabetesEnv(gym.Env):
 
     def reset(self, *, seed: Optional[int] = None, options: Optional[Dict[str, Any]] = None):
         _ = options
+        super().reset(seed=seed)  # re-seeds self.np_random only when a seed is given
         if seed is not None:
             self._seed = seed
         self._terminated = False
         self._truncated = False
-        patient_id = "P%04d" % int(gym.utils.seeding.np_random(seed=self._seed)[0].integers(0, 9999))
-        self.twin.reset(seed=self._seed, patient_id=patient_id)
+        patient_id = "P%04d" % int(self.np_random.integers(0, 9999))
+        self.twin.reset(seed=int(self.np_random.integers(0, 2**31 - 1)), patient_id=patient_id)
         self._trajectory = [self.twin.as_dict()["state"]]
         self._last_action_sig = None
         self._noop_streak = 0
         self._prev_dg = 0.0
         self._hyper_cumulative = 0.0
         self._intervention_count = 0
+        self._terminal_paid = False
         return self._obs(), {"patient_id": self.twin.profile.patient_id, "profile": self.twin.profile.__dict__}
 
     def step(self, action: Any) -> Tuple[Dict[str, Any], float, bool, bool, Dict[str, Any]]:
@@ -131,9 +139,11 @@ class DigitalTwinDiabetesEnv(gym.Env):
             "dd_glucose": float(dd),
             "hyper_cumulative": float(self._hyper_cumulative),
             "intervention_count": int(self._intervention_count),
+            "terminal_paid": bool(self._terminal_paid),
         }
         rr = self.rewarder.compute(prev_state=prev_state, next_state=next_state, info=reward_info)
         reward = float(rr.total)
+        self._terminal_paid = self._terminal_paid or bool(rr.terminal)
 
         info: Dict[str, Any] = {
             "action": a_dict,

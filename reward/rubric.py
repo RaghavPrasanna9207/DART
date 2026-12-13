@@ -113,12 +113,15 @@ class RewardRubric:
         r_terminal = 0.0
         remission = (h1 < 7.0) and (g1 < 126.0)
         failure = (egfr1 < 12.0) or (g1 > 380.0) or bool(info.get("cvd_event", False))
-        if failure:
-            terminal = True
-            r_terminal -= 15.0
-        elif remission and (bool(truncated) or bool(terminated) or wk >= 12):
-            terminal = True
-            r_terminal += 12.0
+        # One terminal payout per episode: the env latches `terminal_paid` from the
+        # previous step's RewardResult.terminal, so neither branch can re-pay.
+        if not bool(info.get("terminal_paid", False)):
+            if failure:
+                terminal = True
+                r_terminal -= 15.0
+            elif remission and (terminated or truncated):
+                terminal = True
+                r_terminal += 12.0
 
         total = float(
             r_glu

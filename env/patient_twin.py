@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import copy
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -238,7 +239,7 @@ def progression_step(
     One-week stochastic progression with treatment effects + natural history.
     Returns updated state + info.
     """
-    prev = PatientState(**{**state.__dict__})
+    prev = copy.deepcopy(state)  # deep: meds / last_side_effects must not alias live state
 
     # Natural disease drift: insulin resistance + beta cell decline cause upward pressure on HbA1c.
     ir = profile.insulin_resistance
@@ -253,11 +254,15 @@ def progression_step(
     noise_bmi = float(rng.normal(0.0, 0.08))
 
     # update
+    # Floors must sit below the hypoglycemia threshold (70 mg/dL) or overtreatment is
+    # free: 40 mg/dL is severe neuroglycopenic hypoglycemia, 4.0% the low end of the
+    # non-diabetic HbA1c range. The old 70.0 / 4.8 floors pinned overtreated patients
+    # exactly at the rubric's penalty threshold.
     state.week += 1
-    state.hba1c = _clip(state.hba1c + baseline_drift + dhba1c_tx + noise_hba1c, 4.8, 14.5)
+    state.hba1c = _clip(state.hba1c + baseline_drift + dhba1c_tx + noise_hba1c, 4.0, 14.5)
     state.fasting_glucose = _clip(
         state.fasting_glucose + 28.7 * (baseline_drift + dhba1c_tx) + dfpg_tx + float(rng.normal(0.0, 6.0)),
-        70.0,
+        40.0,
         400.0,
     )
     state.bmi = _clip(state.bmi + dbmi_tx + noise_bmi, 16.0, 55.0)
@@ -327,8 +332,11 @@ def apply_treatment_action(
         drug = str(action.get("drug", "none"))
         dose = float(action.get("dose", 1.0))
 
+        # dose_adjust tunes an existing drug only; it must not initiate therapy
+        if a_type == "dose_adjust" and drug not in state.meds:
+            info["action_errors"].append("dose_adjust_drug_not_started")
         # contraindications (soft enforce): block if unsafe
-        if drug == "metformin" and state.egfr < 30.0:
+        elif drug == "metformin" and state.egfr < 30.0:
             info["action_errors"].append("contra_metformin_egfr<30")
         elif drug == "sglt2" and state.egfr < 30.0:
             info["action_errors"].append("contra_sglt2_egfr<30")
@@ -406,8 +414,9 @@ class PatientTwin:
                 "ckd": self.state.ckd,
                 "cvd": self.state.cvd,
                 "lifestyle_intensity": self.state.lifestyle_intensity,
-                "meds": self.state.meds,
-                "last_side_effects": self.state.last_side_effects,
+                # copied, not aliased: callers store these dicts as trajectory history
+                "meds": {d: dict(m) for d, m in self.state.meds.items()},
+                "last_side_effects": [dict(e) for e in self.state.last_side_effects],
                 "cumulative_cost_usd": self.state.cumulative_cost_usd,
                 "adherence": self.state.adherence,
             },
