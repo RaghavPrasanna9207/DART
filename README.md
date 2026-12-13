@@ -354,20 +354,13 @@ python scripts/plot_colab_judge_insights.py \
 
 ```
 
-**Quick demo: regenerate the committed README figures without a GPU.**
-
-```bash
-python scripts/generate_readme_demo_figures.py
-
-```
-
-This **overwrites** `logs/colab_experiment.json` with demo data: real random and council rollouts, placeholder distilgpt2 and 8B series. Run it to refresh the images, not to produce results.
+There is no CPU shortcut that produces figures. The plotting scripts above render whatever `logs/colab_experiment.json` holds, so that file has to come from a real run of the notebook.
 
 ---
 
 ## Results & Figures
 
-> **Read the figures with this caveat.** Every figure below is rendered from the committed `logs/colab_experiment.json`, which carries `config.demo_generated: true` because `scripts/generate_readme_demo_figures.py` wrote it on CPU so the images resolve on GitHub and on the Space. In that file the `random` and `council_self_repair` series are real rollouts through `DigitalTwinDiabetesEnv` at a 16-week horizon. The `distilgpt2` and `llama-8b-4bit` series are placeholder values the script computes in closed form with no model loaded. They were also produced before the reward bug in [Baseline Scores](#baseline-scores) was found. Anything labelled "trained" in these panels is therefore a layout placeholder, not a measured policy. Re-run `training/DART_Colab_submission.ipynb` on a GPU runtime to replace the file with real numbers.
+> **Read the figures with this caveat.** Every figure below is rendered from the committed `logs/colab_experiment.json`, which carries `config.demo_generated: true`. A demo script wrote that file on CPU so the images would resolve on GitHub and on the Space; the script has since been deleted, because writing placeholder results to the same path a real run uses is how invented numbers reached this README. In that file the `random` and `council_self_repair` series are real rollouts through `DigitalTwinDiabetesEnv` at a 16-week horizon. The `distilgpt2` and `llama-8b-4bit` series are placeholder values computed in closed form with no model loaded. They were also produced before the reward bug in [Baseline Scores](#baseline-scores) was found. Anything labelled "trained" in these panels is therefore a layout placeholder, not a measured policy. Re-run `training/DART_Colab_submission.ipynb` on a GPU runtime to replace the file with real numbers.
 
 ### Training curve
 
@@ -821,7 +814,6 @@ DART/
 │   ├── run_env_demo.py                 ← Single episode walkthrough
 │   ├── run_ui.py                       ← Streamlit launcher
 │   ├── evaluate_agents.py              ← Random vs rule baseline comparison
-│   ├── generate_readme_demo_figures.py ← Write a demo colab_experiment.json + figures (no GPU)
 │   ├── plot_colab_publication.py       ← Training curve, bars, glucose, council figures
 │   ├── plot_colab_judge_insights.py    ← Judge dashboard: clinical state, rubric, boxplots
 │   ├── plot_*.py                       ← Other plotting entry points

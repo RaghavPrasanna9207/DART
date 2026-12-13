@@ -1,6 +1,6 @@
 # Key figures (Colab → `docs/figures/`)
 
-After **`training/DART_Colab_submission.ipynb`** (or `python scripts/generate_readme_demo_figures.py`), these files are produced:
+After **`training/DART_Colab_submission.ipynb`**, these files are produced:
 
 | File | Source script |
 |------|----------------|

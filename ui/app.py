@@ -89,8 +89,9 @@ def _render_publication_figures() -> None:
     st.markdown("<div class='section-title'>Publication figures</div>", unsafe_allow_html=True)
     st.markdown(
         "<div class='muted'>From <code>docs/figures/</code> (same plots as the README). "
-        "Regenerate with <code>python scripts/generate_readme_demo_figures.py</code> "
-        "or your Colab export.</div>",
+        "Regenerate by running <code>training/DART_Colab_submission.ipynb</code>, then "
+        "<code>scripts/plot_colab_publication.py</code> and "
+        "<code>scripts/plot_colab_judge_insights.py</code> over its JSON.</div>",
         unsafe_allow_html=True,
     )
     missing: list[str] = []
