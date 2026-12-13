@@ -5,7 +5,7 @@ Unified evaluation: mean / std return and optional action + glucose trajectories
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Tuple
 
 import numpy as np
 
@@ -17,7 +17,7 @@ if str(repo_root) not in sys.path:
     sys.path.insert(0, str(repo_root))
 
 from env.digital_twin_env import DigitalTwinDiabetesEnv  # noqa: E402
-from evaluation.eval_metrics import compute_episode_metrics, summarize  # noqa: E402
+from evaluation.eval_metrics import EpisodeMetrics, compute_episode_metrics, summarize  # noqa: E402
 
 
 @dataclass
@@ -28,23 +28,25 @@ class Trajectory:
     action_types: List[str]
 
 
-def evaluate(
+def run_episodes(
     agent: Any,
     *,
     n_episodes: int = 20,
     seed: int = 0,
     max_steps: int = 24,
     capture_trajectories: bool = False,
-) -> Dict[str, Any]:
+) -> Tuple[List[EpisodeMetrics], List[Trajectory]]:
     """
-    Run `n_episodes` in fresh envs. Agent must have `.act(obs) -> action_dict`.
+    Run `n_episodes` in fresh envs, one per seed. Agent must have `.act(obs) -> action_dict`.
+
+    This is the single definition of the evaluation protocol: every caller that
+    compares policies goes through here, so they stay comparable.
     """
     act_fn = getattr(agent, "act", None)
     if act_fn is None:
         raise TypeError("agent must implement .act(obs)")
 
-    ep_returns: List[float] = []
-    metrics_list = []
+    metrics_list: List[EpisodeMetrics] = []
     trajs: List[Trajectory] = []
     for ep in range(n_episodes):
         env = DigitalTwinDiabetesEnv(seed=seed + ep, max_steps=max_steps)
@@ -68,13 +70,31 @@ def evaluate(
                 glucose.append(float(obs["fasting_glucose"]))
                 types.append(str(act_clean.get("type", a.get("type", "noop")) if isinstance(act_clean, dict) else "noop"))
             done = bool(term or trunc)
-        er = float(np.sum(rewards))
-        ep_returns.append(er)
         metrics_list.append(compute_episode_metrics(traj_obs, traj_info, rewards))
         if capture_trajectories:
             trajs.append(
                 Trajectory(step_rewards=list(rewards), actions=actions, fasting_glucose=glucose, action_types=types)
             )
+    return metrics_list, trajs
+
+
+def evaluate(
+    agent: Any,
+    *,
+    n_episodes: int = 20,
+    seed: int = 0,
+    max_steps: int = 24,
+    capture_trajectories: bool = False,
+) -> Dict[str, Any]:
+    """Aggregate `run_episodes` into mean / std return plus the metric summary."""
+    metrics_list, trajs = run_episodes(
+        agent,
+        n_episodes=n_episodes,
+        seed=seed,
+        max_steps=max_steps,
+        capture_trajectories=capture_trajectories,
+    )
+    ep_returns = [m.ep_return for m in metrics_list]
     m = float(np.mean(ep_returns))
     s = float(np.std(ep_returns, ddof=1) if len(ep_returns) > 1 else 0.0)
     out: Dict[str, Any] = {
