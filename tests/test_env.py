@@ -6,6 +6,8 @@ import sys
 from pathlib import Path
 from typing import Any, Dict, List, Tuple
 
+import pytest
+
 repo_root = Path(__file__).resolve().parents[1]
 if str(repo_root) not in sys.path:
     sys.path.insert(0, str(repo_root))
@@ -141,3 +143,35 @@ def test_different_switches_are_not_counted_as_a_repeated_action():
     b = {"type": "switch", "from_drug": "glp1", "to_drug": "insulin", "dose": 1.0}
     assert _action_signature(a) != _action_signature(b)
     assert _action_signature(a) == _action_signature(dict(a))
+
+
+def test_glucose_dependent_agents_lose_effect_as_hba1c_normalizes():
+    from env.patient_twin import _response_scale
+
+    assert _response_scale(9.0) == 1.0
+    assert _response_scale(7.0) == pytest.approx(1.0)  # full effect at target and above
+    assert 0.0 < _response_scale(6.0) < 1.0  # tapering
+    assert _response_scale(4.5) == 0.0  # exhausted near the non-diabetic floor
+
+
+def test_stacking_oral_agents_no_longer_parks_the_patient_on_the_floor():
+    # A constant per-week effect let any heavy regimen walk HbA1c to the clamp and
+    # sit there, which is what made the floor a reward-hacking target.
+    env = DigitalTwinDiabetesEnv(seed=11, max_steps=52)
+    obs, _ = env.reset(seed=11)
+    for drug in ("metformin", "glp1", "sglt2", "dpp4"):
+        obs, _r, _te, _tr, _i = env.step({"type": "add", "drug": drug, "dose": 1.0})
+    done = False
+    while not done:
+        obs, _r, term, trunc, _i = env.step({"type": "noop"})
+        done = term or trunc
+    assert obs["hba1c"] > 4.5, f"oral-only regimen still pinned at {obs['hba1c']:.2f}"
+
+
+def test_insulin_can_still_drive_glucose_into_hypoglycemia():
+    # Insulin and sulfonylurea must stay glucose-independent, or the hypoglycaemia
+    # penalty becomes unreachable again for a different reason.
+    from env.patient_twin import GLUCOSE_INDEPENDENT_DRUGS, _response_scale
+
+    assert GLUCOSE_INDEPENDENT_DRUGS == {"insulin", "sulfonylurea"}
+    assert _response_scale(4.5) == 0.0  # orals stop working down here, insulin does not

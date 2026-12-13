@@ -52,6 +52,23 @@ DRUG_WEIGHT_DELTA_12W = {
 }
 
 
+#: Agents that keep lowering glucose no matter how low it already is. This is why
+#: DRUG_SIDE_EFFECTS marks only these two with a hypoglycemia label: everything else
+#: is glucose-dependent and loses effect as the patient approaches normal.
+GLUCOSE_INDEPENDENT_DRUGS = {"insulin", "sulfonylurea"}
+
+
+def _response_scale(hba1c: float) -> float:
+    """
+    Fraction of a glucose-dependent agent's label effect still available at this HbA1c.
+
+    Full effect at 7.0% and above, tapering to nothing near the non-diabetic floor.
+    Without this the per-week effect is constant, so stacking drugs walks the patient
+    down to whatever floor exists and parks there.
+    """
+    return _clip((hba1c - 4.9) / 2.1, 0.0, 1.0)
+
+
 DRUG_SIDE_EFFECTS = {
     # (prob_per_week, severity 1-5, label)
     "metformin": (0.06, 2, "gi_upset"),
@@ -193,16 +210,20 @@ def _treatment_effect_weekly(
     side_effects: List[Dict[str, Any]] = []
     weekly_cost = 0.0
 
+    # Glycemic response shrinks as the patient approaches normal; weight effects do not.
+    resp = _response_scale(state.hba1c)
+
     # lifestyle as continuous intensity
     lifestyle = float(_clip(state.lifestyle_intensity, 0.0, 1.0))
     weekly_cost += DRUG_COST_WEEKLY_USD["lifestyle"] * lifestyle
-    dhba1c = (DRUG_HBA1C_DELTA_12W["lifestyle"] / 12.0) * lifestyle
+    dhba1c = (DRUG_HBA1C_DELTA_12W["lifestyle"] / 12.0) * lifestyle * resp
     dbmi = (DRUG_WEIGHT_DELTA_12W["lifestyle"] / 12.0) * lifestyle
 
     # medications (dose 0..1)
     for drug, meta in state.meds.items():
         dose = float(_clip(float(meta.get("dose", 1.0)), 0.0, 1.0))
-        dhba1c += (DRUG_HBA1C_DELTA_12W.get(drug, 0.0) / 12.0) * dose
+        drug_resp = 1.0 if drug in GLUCOSE_INDEPENDENT_DRUGS else resp
+        dhba1c += (DRUG_HBA1C_DELTA_12W.get(drug, 0.0) / 12.0) * dose * drug_resp
         dbmi += (DRUG_WEIGHT_DELTA_12W.get(drug, 0.0) / 12.0) * dose
         weekly_cost += DRUG_COST_WEEKLY_USD.get(drug, 0.0) * max(dose, 0.25)
 
