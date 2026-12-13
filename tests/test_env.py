@@ -175,3 +175,26 @@ def test_insulin_can_still_drive_glucose_into_hypoglycemia():
 
     assert GLUCOSE_INDEPENDENT_DRUGS == {"insulin", "sulfonylurea"}
     assert _response_scale(4.5) == 0.0  # orals stop working down here, insulin does not
+
+
+def test_a_safety_override_is_visible_in_step_info():
+    # The clinical trace records this flag per step. If the env stopped reporting the
+    # recovery action, the published trace would silently claim the policy's requested
+    # regimen was the one the patient received.
+    env = DigitalTwinDiabetesEnv(seed=3, max_steps=52)
+    obs, _ = env.reset(seed=3)
+    saw_override = False
+    saw_requested_preserved = False
+    done = False
+    while not done:
+        requested = {"type": "add", "drug": "insulin", "dose": 1.0}
+        obs, _r, term, trunc, info = env.step(requested)
+        fd = info["fall_detection"]
+        if fd["recovery_action"] is not None:
+            saw_override = True
+            # info["action"] must still report what the policy asked for.
+            assert info["action"]["type"] == "add"
+            saw_requested_preserved = True
+        done = term or trunc
+    assert saw_override, "no override occurred; this seed no longer exercises the path"
+    assert saw_requested_preserved

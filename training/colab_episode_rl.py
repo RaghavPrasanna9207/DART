@@ -118,6 +118,10 @@ def _empty_clinical_trace() -> Dict[str, Any]:
         "reward_components": [],
         "weekly_cost_usd": [],
         "n_side_effects": [],
+        # action_type is what the policy asked for. The safety layer can apply a
+        # recovery action on top, so without this flag the trace cannot show where
+        # the regimen the patient received differs from the one the policy chose.
+        "safety_override": [],
     }
 
 
@@ -130,6 +134,7 @@ def _append_initial_observation(trace: Dict[str, Any], obs: Dict[str, Any]) -> N
     trace["systolic_bp"].append(float(obs["systolic_bp"]))
     trace["weekly_cost_usd"].append(0.0)
     trace["n_side_effects"].append(0.0)
+    trace["safety_override"].append(False)
 
 
 def _append_post_step(
@@ -155,6 +160,8 @@ def _append_post_step(
     trace["weekly_cost_usd"].append(float(info.get("weekly_cost_usd", 0.0) or 0.0))
     se = list(info.get("side_effects") or [])
     trace["n_side_effects"].append(float(len(se)))
+    fd = info.get("fall_detection") or {}
+    trace["safety_override"].append(bool(fd.get("recovery_action")))
     return new_cum
 
 
