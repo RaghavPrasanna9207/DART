@@ -198,3 +198,30 @@ def test_a_safety_override_is_visible_in_step_info():
         done = term or trunc
     assert saw_override, "no override occurred; this seed no longer exercises the path"
     assert saw_requested_preserved
+
+
+def test_fasting_glucose_stays_consistent_with_its_own_hba1c():
+    # progression_step converts the natural-history arm to glucose with 28.7, and
+    # dfpg_tx already carries the treatment arm as N(28.0 * dhba1c_tx, 4). Adding
+    # 28.7 * dhba1c_tx on top counted treatment twice, so glucose fell about twice as
+    # fast as its own HbA1c implied and reached the 40 mg/dL floor under ordinary
+    # therapy, which is the floor the hypoglycaemia penalty is aimed at.
+    gaps = []
+    floored = 0
+    for s in range(15):
+        env = DigitalTwinDiabetesEnv(seed=400 + s, max_steps=52)
+        obs, _ = env.reset(seed=400 + s)
+        env.step({"type": "start", "drug": "metformin", "dose": 0.5})
+        env.step({"type": "add", "drug": "lifestyle", "dose": 1.0})
+        done = False
+        while not done:
+            obs, _r, term, trunc, _i = env.step({"type": "noop"})
+            done = term or trunc
+        # The twin seeds glucose from HbA1c with this relation (patient_twin.py).
+        gaps.append(obs["fasting_glucose"] - (28.7 * obs["hba1c"] - 46.7))
+        floored += obs["fasting_glucose"] <= 40.5
+
+    gaps.sort()
+    median_gap = gaps[len(gaps) // 2]
+    assert median_gap > -40.0, f"glucose ran {-median_gap:.1f} mg/dL below the level its HbA1c implies"
+    assert floored <= 2, f"{floored}/15 patients on the glucose floor under conservative therapy"

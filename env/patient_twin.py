@@ -281,8 +281,12 @@ def progression_step(
     # exactly at the rubric's penalty threshold.
     state.week += 1
     state.hba1c = _clip(state.hba1c + baseline_drift + dhba1c_tx + noise_hba1c, 4.0, 14.5)
+    # dfpg_tx already carries the treatment arm as N(28.0 * dhba1c_tx, 4), so only the
+    # natural-history arm is converted here. Adding 28.7 * dhba1c_tx on top counted
+    # treatment twice (~57 mg/dL per HbA1c point) and walked FPG below the level its
+    # own HbA1c implies, onto the 40 mg/dL floor, on any horizon past ~20 weeks.
     state.fasting_glucose = _clip(
-        state.fasting_glucose + 28.7 * (baseline_drift + dhba1c_tx) + dfpg_tx + float(rng.normal(0.0, 6.0)),
+        state.fasting_glucose + 28.7 * baseline_drift + dfpg_tx + float(rng.normal(0.0, 6.0)),
         40.0,
         400.0,
     )
